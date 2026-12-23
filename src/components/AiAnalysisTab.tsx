@@ -8,10 +8,18 @@ interface AiAnalysisTabProps {
   onToast: (msg: string) => void;
 }
 
+interface AnalysisErrorDetail {
+  endpoint: string;
+  httpStatus: string;
+  message: string;
+  rawDetail?: string;
+  hasViteGeminiKey: boolean;
+}
+
 export const AiAnalysisTab: React.FC<AiAnalysisTabProps> = ({ logs, onToast }) => {
   // 1. Plateau & Summary Analysis state
   const [analysisText, setAnalysisText] = useState<string>("");
-  const [analysisError, setAnalysisError] = useState<string>("");
+  const [analysisError, setAnalysisError] = useState<AnalysisErrorDetail | null>(null);
   const [loadingAnalysis, setLoadingAnalysis] = useState(false);
 
   // 2. Weekly Clipboard Copy state
@@ -22,13 +30,21 @@ export const AiAnalysisTab: React.FC<AiAnalysisTabProps> = ({ logs, onToast }) =
 
   const handleAnalyze = async () => {
     if (loadingAnalysis) return;
+    const endpoint = "POST /api/analyze-workouts (서버 프록시)";
+    const hasViteGeminiKey = Boolean(import.meta.env.VITE_GEMINI_API_KEY);
+
     if (logs.length === 0) {
-      setAnalysisError("분석할 운동 기록이 아직 없습니다. 홈 탭에서 먼저 기록을 저장해 주세요.");
+      setAnalysisError({
+        endpoint,
+        httpStatus: "요청 전 중단 (400)",
+        message: "분석할 운동 기록이 아직 없습니다. 홈 탭에서 먼저 기록을 저장해 주세요.",
+        hasViteGeminiKey,
+      });
       return;
     }
 
     setLoadingAnalysis(true);
-    setAnalysisError("");
+    setAnalysisError(null);
     try {
       const response = await fetch("/api/analyze-workouts", {
         method: "POST",
@@ -44,14 +60,54 @@ export const AiAnalysisTab: React.FC<AiAnalysisTabProps> = ({ logs, onToast }) =
           })),
         }),
       });
-      const data = await response.json();
+
+      const contentType = response.headers.get("content-type") || "알 수 없음";
+      const rawBody = await response.text();
+      let data: { content?: string; error?: string; detail?: string } | null = null;
+      let parseError = "";
+      try {
+        data = rawBody ? JSON.parse(rawBody) : null;
+      } catch (e) {
+        parseError = e instanceof Error ? e.message : String(e);
+      }
+
       if (!response.ok) {
-        setAnalysisError(data?.error || "분석 요청에 실패했습니다.");
+        setAnalysisError({
+          endpoint,
+          httpStatus: `${response.status}${response.statusText ? ` ${response.statusText}` : ""}`,
+          message: data?.error || `HTTP ${response.status} 오류가 반환되었습니다.`,
+          rawDetail:
+            data?.detail ||
+            (rawBody
+              ? rawBody.replace(/\s+/g, " ").trim().slice(0, 280)
+              : "(응답 본문 없음)"),
+          hasViteGeminiKey,
+        });
         return;
       }
-      setAnalysisText(data.content || "");
-    } catch {
-      setAnalysisError("네트워크 오류로 분석을 불러오지 못했습니다.");
+
+      if (!data || typeof data.content !== "string") {
+        setAnalysisError({
+          endpoint,
+          httpStatus: `${response.status} (비정상 응답 · Content-Type: ${contentType})`,
+          message: parseError
+            ? `JSON 파싱 실패: ${parseError}`
+            : "응답에 분석 결과(content)가 포함되어 있지 않습니다.",
+          rawDetail: rawBody ? rawBody.replace(/\s+/g, " ").trim().slice(0, 280) : "(응답 본문 없음)",
+          hasViteGeminiKey,
+        });
+        return;
+      }
+
+      setAnalysisText(data.content);
+    } catch (err) {
+      const errMsg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+      setAnalysisError({
+        endpoint,
+        httpStatus: "응답 없음 (Fetch 예외)",
+        message: errMsg,
+        hasViteGeminiKey,
+      });
     } finally {
       setLoadingAnalysis(false);
     }
@@ -114,7 +170,36 @@ export const AiAnalysisTab: React.FC<AiAnalysisTabProps> = ({ logs, onToast }) =
           </button>
 
           {analysisError && (
-            <p className="mt-3 text-xs font-medium text-[#FF5C35]">{analysisError}</p>
+            <div
+              role="alert"
+              className="mt-4 rounded-2xl bg-[#FF5C35]/[0.08] border border-[#FF5C35]/30 p-4 text-xs space-y-1.5 text-[#111827] dark:text-[#F5F7FA]"
+            >
+              <div className="font-bold text-[#FF5C35]">분석 요청 실패 상세 정보</div>
+              <div className="grid grid-cols-1 gap-1 font-mono text-[11px] leading-relaxed break-all">
+                <div>
+                  <span className="text-[#64748B] dark:text-[#8B95A5]">호출 방식/경로: </span>
+                  <span>{analysisError.endpoint}</span>
+                </div>
+                <div>
+                  <span className="text-[#64748B] dark:text-[#8B95A5]">HTTP 상태: </span>
+                  <span>{analysisError.httpStatus}</span>
+                </div>
+                <div>
+                  <span className="text-[#64748B] dark:text-[#8B95A5]">응답 에러 메시지: </span>
+                  <span>{analysisError.message}</span>
+                </div>
+                {analysisError.rawDetail && (
+                  <div>
+                    <span className="text-[#64748B] dark:text-[#8B95A5]">상세 응답: </span>
+                    <span>{analysisError.rawDetail}</span>
+                  </div>
+                )}
+                <div>
+                  <span className="text-[#64748B] dark:text-[#8B95A5]">VITE_GEMINI_API_KEY 존재 여부: </span>
+                  <span>{String(analysisError.hasViteGeminiKey)}</span>
+                </div>
+              </div>
+            </div>
           )}
 
           {analysisText && (

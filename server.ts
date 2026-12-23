@@ -23,15 +23,15 @@ function getGeminiClient() {
   });
 }
 
-function getFriendlyGeminiError(err: unknown): { status: number; message: string } {
+function getFriendlyGeminiError(err: unknown): { status: number; message: string; detail: string } {
   const raw = err instanceof Error ? err.message : String(err);
   if (raw.includes("403") || raw.includes("PERMISSION_DENIED") || raw.includes("API_KEY_INVALID")) {
-    return { status: 403, message: "Gemini API 키 설정을 확인해 주세요." };
+    return { status: 403, message: "Gemini API 키 설정을 확인해 주세요.", detail: raw };
   }
   if (raw.includes("429") || raw.includes("RESOURCE_EXHAUSTED")) {
-    return { status: 429, message: "요청 한도에 도달했습니다. 잠시 후 다시 시도해 주세요." };
+    return { status: 429, message: "요청 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.", detail: raw };
   }
-  return { status: 502, message: "AI 응답 처리 중 일시적인 오류가 발생했습니다." };
+  return { status: 502, message: "AI 응답 처리 중 오류가 발생했습니다.", detail: raw };
 }
 
 interface WorkoutSummaryInput {
@@ -69,7 +69,10 @@ async function startServer() {
 
     const ai = getGeminiClient();
     if (!ai) {
-      res.status(503).json({ error: "GEMINI_API_KEY가 설정되지 않았습니다." });
+      res.status(503).json({
+        error: "서버 환경변수 GEMINI_API_KEY가 설정되지 않았습니다.",
+        detail: "process.env.GEMINI_API_KEY is missing or placeholder",
+      });
       return;
     }
 
@@ -106,7 +109,7 @@ async function startServer() {
 
       const text = interaction.output_text?.trim();
       if (!text) {
-        res.status(502).json({ error: "파싱 결과가 비어 있습니다." });
+        res.status(502).json({ error: "파싱 결과가 비어 있습니다.", detail: "Empty output_text from Gemini" });
         return;
       }
 
@@ -125,8 +128,8 @@ async function startServer() {
       });
     } catch (err) {
       console.error("[/api/parse-workout] error:", err);
-      const { status, message } = getFriendlyGeminiError(err);
-      res.status(status).json({ error: message });
+      const { status, message, detail } = getFriendlyGeminiError(err);
+      res.status(status).json({ error: message, detail });
     }
   });
 
@@ -140,7 +143,10 @@ async function startServer() {
 
     const ai = getGeminiClient();
     if (!ai) {
-      res.status(503).json({ error: "GEMINI_API_KEY가 설정되지 않았습니다." });
+      res.status(503).json({
+        error: "서버 환경변수 GEMINI_API_KEY가 설정되지 않았습니다.",
+        detail: "process.env.GEMINI_API_KEY is missing or placeholder",
+      });
       return;
     }
 
@@ -165,15 +171,18 @@ async function startServer() {
 
       const content = interaction.output_text?.trim();
       if (!content) {
-        res.status(502).json({ error: "분석 결과를 생성하지 못했습니다." });
+        res.status(502).json({
+          error: "분석 결과를 생성하지 못했습니다.",
+          detail: "Empty output_text from Gemini",
+        });
         return;
       }
 
       res.json({ content });
     } catch (err) {
       console.error("[/api/analyze-workouts] error:", err);
-      const { status, message } = getFriendlyGeminiError(err);
-      res.status(status).json({ error: message });
+      const { status, message, detail } = getFriendlyGeminiError(err);
+      res.status(status).json({ error: message, detail });
     }
   });
 
