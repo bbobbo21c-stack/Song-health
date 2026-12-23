@@ -1,0 +1,8 @@
+{
+  "name": "심플 짐 & 타바타",
+  "description": "아이폰, 아이패드, 갤럭시에서 한 손으로 빠르게 운동을 기록하고 휴식·타바타 타이머와 AI 루틴 분석까지 한 번에 쓰는 모던 피트니스 웹앱",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
