@@ -105,9 +105,13 @@ export function fallbackParseWorkout(rawInput: string): ParsedWorkout {
   };
 }
 
-export async function parseWorkoutText(
-  rawInput: string
-): Promise<{ parsed: ParsedWorkout; source: "gemini" | "fallback" }> {
+export interface ParseWorkoutResult {
+  parsed: ParsedWorkout;
+  source: "gemini" | "fallback";
+  errorDetail?: string;
+}
+
+export async function parseWorkoutText(rawInput: string): Promise<ParseWorkoutResult> {
   try {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 12000);
@@ -120,11 +124,28 @@ export async function parseWorkoutText(
     });
     window.clearTimeout(timeoutId);
 
-    if (!response.ok) {
-      return { parsed: fallbackParseWorkout(rawInput), source: "fallback" };
+    const rawBody = await response.text();
+    let data: {
+      parsed?: Partial<ParsedWorkout>;
+      error?: string;
+      detail?: string;
+    } | null = null;
+    try {
+      data = rawBody ? JSON.parse(rawBody) : null;
+    } catch {
+      data = null;
     }
 
-    const data = await response.json();
+    if (!response.ok) {
+      const msg = data?.error || rawBody.replace(/\s+/g, " ").trim().slice(0, 140) || "응답 오류";
+      const detail = data?.detail ? ` (${data.detail.slice(0, 120)})` : "";
+      return {
+        parsed: fallbackParseWorkout(rawInput),
+        source: "fallback",
+        errorDetail: `POST /api/parse-workout → HTTP ${response.status}: ${msg}${detail}`,
+      };
+    }
+
     if (
       data?.parsed &&
       typeof data.parsed.exercise_name === "string" &&
@@ -143,9 +164,18 @@ export async function parseWorkoutText(
       };
     }
 
-    return { parsed: fallbackParseWorkout(rawInput), source: "fallback" };
-  } catch {
-    return { parsed: fallbackParseWorkout(rawInput), source: "fallback" };
+    return {
+      parsed: fallbackParseWorkout(rawInput),
+      source: "fallback",
+      errorDetail: `POST /api/parse-workout → HTTP ${response.status}: JSON 파싱 결과 형식 오류`,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    return {
+      parsed: fallbackParseWorkout(rawInput),
+      source: "fallback",
+      errorDetail: `POST /api/parse-workout → 요청 예외: ${msg}`,
+    };
   }
 }
 

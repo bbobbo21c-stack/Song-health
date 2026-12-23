@@ -55,6 +55,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
   const [memoInput, setMemoInput] = useState("");
   const [showMemo, setShowMemo] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
+  const [parseErrorDetail, setParseErrorDetail] = useState<string | null>(null);
 
   // Quick machine card state
   const [selectedMachine, setSelectedMachine] = useState<QuickMachinePreset | null>(null);
@@ -77,8 +78,12 @@ export const HomeTab: React.FC<HomeTabProps> = ({
     if (!trimmed || isParsing) return;
 
     setIsParsing(true);
+    setParseErrorDetail(null);
     try {
-      const { parsed, source } = await parseWorkoutText(trimmed);
+      const { parsed, source, errorDetail } = await parseWorkoutText(trimmed);
+      if (errorDetail) {
+        setParseErrorDetail(errorDetail);
+      }
       const saved = await onAddWorkout({
         exercise_name: parsed.exercise_name,
         weight_kg: parsed.weight_kg,
@@ -93,7 +98,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
         setMemoInput("");
         setShowMemo(false);
         const weightLabel = saved.weight_kg > 0 ? `${saved.weight_kg}kg` : "맨몸";
-        const suffix = source === "fallback" ? " (자동 파싱)" : "";
+        const suffix = source === "fallback" ? " (로컬 정규식 폴백 저장)" : "";
         onToast(`${saved.exercise_name} ${weightLabel} × ${saved.reps}회 × ${saved.sets}세트 저장됨${suffix}`);
       }
     } finally {
@@ -207,6 +212,15 @@ export const HomeTab: React.FC<HomeTabProps> = ({
               <span>기록 저장</span>
             )}
           </button>
+
+          {parseErrorDetail && (
+            <div
+              role="alert"
+              className="rounded-2xl bg-[#FF5C35]/[0.08] border border-[#FF5C35]/30 px-3.5 py-2.5 text-[11px] font-mono leading-relaxed text-[#FF5C35] break-all"
+            >
+              AI 파싱 실패 (로컬 정규식으로 저장됨): {parseErrorDetail}
+            </div>
+          )}
         </form>
 
         {/* Quick Machine Cards */}
